@@ -25,7 +25,7 @@
       <button id="openMedia" title="Open / close the picture full screen">⛶ Full screen</button>
       <button id="toggleVideo" title="Play / pause the video in the current post">⏯ Play / pause</button>
     </section>
-    <p id="unsupported" class="hint" hidden>Open Reddit or X in this tab to use the buttons.</p>
+    <p id="unsupported" class="hint" hidden>Open Reddit, X or IBOH in this tab to use the buttons.</p>
 
     <section class="card">
       <div class="row">
@@ -56,12 +56,18 @@
       <label><input type="checkbox" data-key="hud" /> Show indicator in the corner</label>
     </section>
 
+    <section class="card options">
+      <h2>IBOH</h2>
+      <label><input type="checkbox" id="iboh" /> Work in IBOH (the local imageboard app)</label>
+      <p class="hint">Up / down, auto-scroll, play / pause and like (the heart) work there like on Reddit and X. Chrome asks once for access to localhost; untick to give it back.</p>
+    </section>
+
     <section class="card">
       <h2>Page keys</h2>
       <ul id="pageKeys" class="keys"></ul>
       <button id="arrowPreset" class="link">Use arrow keys</button>
       <p class="hint">
-        Any key, no Ctrl/Alt needed. Works while the Reddit/X window is focused (not while you're
+        Any key, no Ctrl/Alt needed. Works while the Reddit/X/IBOH window is focused (not while you're
         typing). Click a key to change it; Backspace clears it, Esc cancels.
       </p>
     </section>

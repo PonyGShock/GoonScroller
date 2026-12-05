@@ -45,7 +45,19 @@ has focus.
 - Pages with no posts to snap to, such as X's media grid, scroll one screen at a time.
 
 It only runs on `reddit.com` (including old.reddit) and `x.com` / `twitter.com`, plus a tiny helper
-inside redgifs embeds so it can see and start those videos.
+inside redgifs embeds so it can see and start those videos. Optionally it also works in IBOH (see
+below).
+
+### IBOH (the local imageboard app)
+
+GoonScroller also works in **IBOH** (Image Board Overhaul, the "Scroller" app that runs at
+`localhost:8787`). There it does next / previous post, auto-scroll, play / pause video and like
+(IBOH's heart; the save key does the same). It uses the same hotkeys and settings as on Reddit and X.
+
+It's off by default, so nobody else is asked for access to their computer's local pages. To turn it
+on, open the GoonScroller panel and tick **Work in IBOH**. Chrome asks once for access to
+`localhost`; untick it to give that access back. GoonScroller only acts on IBOH's own page there and
+leaves any other local page alone.
 
 ## Install (Chrome, Edge, Brave, Opera, Vivaldi)
 

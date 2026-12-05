@@ -1,7 +1,11 @@
-// GoonScroller content script (Reddit + X).
+// GoonScroller content script (Reddit, X and the local IBOH app).
 // Finds the posts on the page and lines them up, one at a time, right under the site's sticky header.
 (() => {
   'use strict';
+
+  // On localhost only IBOH's own page; any other local page is left completely alone.
+  const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  if (local && !(globalThis.GoonShared.isIbohUrl(location.href) && document.querySelector('#feed'))) return;
 
   // Re-injection guard. After the extension is reloaded the old copy is orphaned, so replace it.
   const previous = window.__goonScroller;
@@ -71,6 +75,19 @@
       // old.reddit has pages instead of infinite scroll
       nextPage: () => document.querySelector('.nav-buttons .next-button a[href]'),
     },
+    {
+      // IBOH (Image Board Overhaul): a feed of picture/video cards under a sticky header.
+      name: 'IBOH',
+      host: /^(localhost|127\.0\.0\.1)$/,
+      gap: 8,
+      posts: () => document.querySelectorAll('#feed > article'),
+      hasMedia: (el) => !!el.querySelector('img, video'),
+      // IBOH outlines its current card; keep that on the post we moved to.
+      arrived: (el) => {
+        for (const card of document.querySelectorAll('#feed > article.cur')) card.classList.remove('cur');
+        el.classList.add('cur');
+      },
+    },
   ];
 
   // ------------------------------------------------------------------ upvote / like, save / bookmark
@@ -92,6 +109,11 @@
         const el = post.querySelector('[data-testid="bookmark"], [data-testid="removeBookmark"]');
         return el && { el, on: el.dataset.testid === 'removeBookmark', words: ['Bookmarked', 'Bookmark removed'] };
       },
+    },
+    // IBOH: the heart (favorite) is the like; the save key does the same.
+    IBOH: {
+      upvote: (post) => ibohFavorite(post),
+      save: (post) => ibohFavorite(post),
     },
     Reddit: {
       upvote: (post) => {
@@ -118,6 +140,11 @@
       },
     },
   };
+
+  function ibohFavorite(post) {
+    const el = post.querySelector('.fav');
+    return el && { el, on: el.classList.contains('on'), words: ['Added to favorites ♥', 'Removed from favorites'] };
+  }
 
   const VIDEO_PLAYERS =
     'shreddit-player, shreddit-player-2, shreddit-embed, iframe[src*="redgifs."], [data-testid="videoPlayer"], [data-testid="videoComponent"]';
@@ -554,6 +581,7 @@
     lastVideoTime = 0;
     videoDueAt = 0;
     cursor = post.el;
+    site.arrived?.(post.el);
     const top = clamp(post.top - anchor, 0, Math.max(0, maxScroll()));
     const smooth = settings.smooth && Math.abs(top - scrollY) > 1;
     inFlight = smooth;

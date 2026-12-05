@@ -1,4 +1,4 @@
-const { DEFAULTS, DELAY_STEPS, PAGE_KEY_ACTIONS, nearestStep, formatDelay, formatKey } = globalThis.GoonShared;
+const { DEFAULTS, DELAY_STEPS, PAGE_KEY_ACTIONS, IBOH_PATTERNS, nearestStep, formatDelay, formatKey } = globalThis.GoonShared;
 const $ = (id) => document.getElementById(id);
 
 const COMMAND_ORDER = ['toggle-hotkeys', 'next-post', 'previous-post', 'next-image', 'previous-image', 'toggle-auto', 'open-media', 'toggle-video', 'toggle-fullscreen', 'upvote', 'save', 'faster', 'slower', 'toggle-media-only', '_execute_action'];
@@ -63,7 +63,7 @@ async function send(command) {
 
 function render(state) {
   const ok = !!state?.site;
-  $('site').textContent = ok ? state.site : 'Not on Reddit/X';
+  $('site').textContent = ok ? state.site : 'Not on Reddit/X/IBOH';
   $('site').classList.toggle('on', ok);
   $('unsupported').hidden = ok;
   for (const id of ['prev', 'next', 'auto', 'prevImage', 'nextImage', 'upvote', 'save', 'openMedia', 'toggleVideo']) $(id).disabled = !ok;
@@ -156,6 +156,16 @@ async function init() {
   showPause();
   pause.addEventListener('change', () => chrome.storage.local.set({ hotkeysPaused: pause.checked }));
   chrome.storage.local.onChanged?.addListener(showPause);
+  // IBOH access is optional: asked for here, given back when unticked. The background worker
+  // starts or stops running in IBOH when the permission changes.
+  const iboh = $('iboh');
+  const ibohAccess = { origins: IBOH_PATTERNS };
+  iboh.checked = await chrome.permissions.contains(ibohAccess).catch(() => false);
+  iboh.addEventListener('change', async () => {
+    const want = iboh.checked;
+    const ok = await (want ? chrome.permissions.request(ibohAccess) : chrome.permissions.remove(ibohAccess)).catch(() => false);
+    iboh.checked = ok ? want : !want;
+  });
   $('editKeys').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 
   renderShortcuts().catch(() => {});

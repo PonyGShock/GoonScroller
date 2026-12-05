@@ -40,6 +40,11 @@ globalThis.GoonShared = {
 
   SITE_PATTERNS: ['*://*.reddit.com/*', '*://*.x.com/*', '*://*.twitter.com/*'],
 
+  // IBOH (Image Board Overhaul), the local imageboard app at localhost:8787. Optional: it only
+  // runs there after it's allowed in the panel, so nobody else is asked for access to localhost.
+  IBOH_PATTERNS: ['http://localhost/*', 'http://127.0.0.1/*'],
+  isIbohUrl: (url) => /^http:\/\/(localhost|127\.0\.0\.1):8787\//.test(url || ''),
+
   formatDelay(seconds) {
     return seconds >= 120 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds}s`;
   },

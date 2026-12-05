@@ -1,14 +1,24 @@
 // GoonScroller background worker: routes hotkeys (including global ones that fire while another
-// app or game has focus) and popup buttons to the right Reddit/X tab.
+// app or game has focus) and popup buttons to the right Reddit/X/IBOH tab.
 importScripts('shared.js');
 
-const { SITE_PATTERNS } = globalThis.GoonShared;
+const { SITE_PATTERNS, IBOH_PATTERNS, isIbohUrl } = globalThis.GoonShared;
 const CONTENT_FILES = ['src/shared.js', 'src/content.js'];
 
-// The visible Reddit/X tab to control. With Chrome in the background the hint tab may be
-// missing or unrelated, so fall back to the most recently used Reddit/X tab that's showing.
+const ibohAllowed = () => chrome.permissions.contains({ origins: IBOH_PATTERNS }).catch(() => false);
+const isLocal = (url) => /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url || '');
+
+// Reddit/X tabs, plus IBOH tabs once IBOH is allowed (other localhost pages are left alone).
+async function supportedTabs(query = {}) {
+  const url = (await ibohAllowed()) ? [...SITE_PATTERNS, ...IBOH_PATTERNS] : SITE_PATTERNS;
+  const tabs = await chrome.tabs.query({ ...query, url });
+  return tabs.filter((t) => !isLocal(t.url) || isIbohUrl(t.url));
+}
+
+// The visible Reddit/X/IBOH tab to control. With Chrome in the background the hint tab may be
+// missing or unrelated, so fall back to the most recently used supported tab that's showing.
 async function findTargetTab(hint) {
-  const tabs = await chrome.tabs.query({ active: true, url: SITE_PATTERNS });
+  const tabs = await supportedTabs({ active: true });
   if (!tabs.length) return null;
   const hinted = hint && tabs.find((t) => t.id === hint.id);
   if (hinted) return hinted;
@@ -33,8 +43,8 @@ async function handleCommand(command, hint) {
 }
 globalThis.handleCommand = handleCommand; // used by the tests
 
-// Flash the toolbar badge so it's visible that a hotkey arrived: "•" = sent to a Reddit/X tab,
-// "?" = no Reddit/X tab is showing in any window.
+// Flash the toolbar badge so it's visible that a hotkey arrived: "•" = sent to a Reddit/X/IBOH
+// tab, "?" = no such tab is showing in any window.
 async function flashBadge(text) {
   await chrome.action.setBadgeText({ text }).catch(() => {});
   await chrome.action.setBadgeBackgroundColor({ color: text === '?' ? '#8b8f99' : '#ff4f6d' }).catch(() => {});
@@ -108,7 +118,7 @@ async function onHotkey(command, tab) {
       outcome = await whilePaused(command);
     } else {
       const target = await findTargetTab(tab);
-      if (!target) outcome = 'no Reddit/X tab showing';
+      if (!target) outcome = 'no Reddit/X/IBOH tab showing';
       else outcome = (await sendToTab(target.id, { type: 'command', command }).catch(() => null)) ? 'sent' : 'tab did not answer';
       flashBadge(outcome === 'sent' ? '•' : '?');
     }
@@ -163,11 +173,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+const inject = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: CONTENT_FILES }).catch(() => {});
+
 // Make it work in tabs that were already open, without having to reload them.
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   // Browsers don't let extensions set hotkeys to Global themselves, so walk the user through it.
   if (reason === 'install') chrome.tabs.create({ url: 'popup/welcome.html' }).catch(() => {});
-  for (const tab of await chrome.tabs.query({ url: SITE_PATTERNS })) {
-    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: CONTENT_FILES }).catch(() => {});
-  }
+  for (const tab of await supportedTabs()) inject(tab.id);
 });
+
+// IBOH: the content script runs there only while it's allowed (the switch in the panel asks
+// Chrome for access to localhost; turning it off gives that access back).
+async function syncIboh() {
+  const allowed = await ibohAllowed();
+  const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: ['iboh'] }).catch(() => [])).length > 0;
+  if (allowed && !registered) {
+    await chrome.scripting
+      .registerContentScripts([{ id: 'iboh', matches: IBOH_PATTERNS, js: CONTENT_FILES, runAt: 'document_idle' }])
+      .catch(() => {});
+    for (const tab of await supportedTabs()) if (isIbohUrl(tab.url)) inject(tab.id);
+  } else if (!allowed && registered) {
+    await chrome.scripting.unregisterContentScripts({ ids: ['iboh'] }).catch(() => {});
+  }
+}
+chrome.permissions.onAdded.addListener(syncIboh);
+chrome.permissions.onRemoved.addListener(syncIboh);
+syncIboh();

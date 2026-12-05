@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+**New: works in IBOH** (Image Board Overhaul, the local imageboard app at `localhost:8787`).
+
+- Next / previous post, auto-scroll, play / pause video and like (IBOH's heart) with the same
+  hotkeys and settings as on Reddit and X.
+- Off by default: tick **Work in IBOH** in the panel. Chrome asks once for access to `localhost`;
+  untick it to give that access back. Other local pages are left alone.
+
 ## 1.1.0
 
 **New: pause all hotkeys.** One key (or the switch in the panel) turns all GoonScroller hotkeys

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Scroller</title>
+<!-- Mock of IBOH (Image Board Overhaul): sticky header, a feed of cards, infinite loading. -->
+<style>
+  body { margin: 0; background: #0e0e10; color: #f4f4f5; font: 15px/1.5 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: #0e0e10; border-bottom: 1px solid #2b2b31; padding: 10px 12px; height: 79px; box-sizing: border-box; }
+  main { max-width: 680px; margin: 0 auto; padding: 14px 12px 80px; }
+  article { background: #18181b; border: 1px solid #2b2b31; border-radius: 16px; margin-bottom: 16px; overflow: hidden; }
+  article.cur { border-color: #38bdf8; }
+  .m { display: block; background: #000; }
+  .m img, .m video { display: block; width: 100%; height: 520px; object-fit: contain; }
+  .foot { display: flex; gap: 8px; padding: 8px 10px; }
+  .fav.on { color: #38bdf8; }
+</style>
+</head>
+<body>
+<header><div class="top"><div id="sw"><b>Safebooru</b></div></div></header>
+<main><div id="feed"></div><div id="msg"></div><div id="sentinel"></div></main>
+<script>
+  const img = (n) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="hsl(${n * 47},50%,40%)"/></svg>`);
+  let page = 0;
+  function load() {
+    if (page >= 3) return;
+    for (let i = 0; i < 5; i++) {
+      const n = page * 5 + i;
+      const el = document.createElement('article');
+      el.id = 'c' + n;
+      el.innerHTML = (n === 2
+        ? '<div class="m"><video controls loop muted playsinline preload="none" src="https://media.test/clip.webm"></video></div>'
+        : `<a class="m" href="#" target="_blank"><img alt="" src="${img(n)}"></a>`) +
+        '<div class="foot"><div class="tags"></div><button class="ib fav" title="Favorit">♥</button></div>';
+      el.querySelector('.fav').onclick = (e) => e.currentTarget.classList.toggle('on');
+      document.getElementById('feed').appendChild(el);
+    }
+    page++;
+  }
+  new IntersectionObserver((es) => { if (es[0].isIntersecting) load(); }, { rootMargin: '600px' }).observe(document.getElementById('sentinel'));
+  load();
+</script>
+</body>
+</html>

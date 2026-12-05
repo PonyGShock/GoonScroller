@@ -3,7 +3,8 @@
 //   npm test            (HEADED=1 npm test to watch it)
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,7 +12,12 @@ import { fileURLToPath } from 'node:url';
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const extensionPath = path.join(here, '..');
+// A copy of the extension with IBOH already allowed (the permission prompt can't be clicked here).
+const extensionPath = mkdtempSync(path.join(os.tmpdir(), 'goonscroller-'));
+for (const dir of ['manifest.json', 'src', 'popup', 'icons']) cpSync(path.join(here, '..', dir), path.join(extensionPath, dir), { recursive: true });
+const manifest = JSON.parse(readFileSync(path.join(extensionPath, 'manifest.json'), 'utf8'));
+manifest.host_permissions.push(...manifest.optional_host_permissions);
+writeFileSync(path.join(extensionPath, 'manifest.json'), JSON.stringify(manifest));
 const fixture = (name) => readFileSync(path.join(here, 'fixtures', name), 'utf8');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,6 +32,8 @@ let videoBody = null;
 await context.route(/^https:\/\/(www\.)?reddit\.com\//, (r) => r.fulfill({ contentType: 'text/html', body: fixture('reddit.html') }));
 await context.route(/^https:\/\/old\.reddit\.com\//, (r) => r.fulfill({ contentType: 'text/html', body: fixture('old-reddit.html') }));
 await context.route(/^https:\/\/x\.com\//, (r) => r.fulfill({ contentType: 'text/html', body: fixture('x.html') }));
+await context.route(/^http:\/\/localhost:8787\//, (r) => r.fulfill({ contentType: 'text/html', body: fixture('iboh.html') }));
+await context.route(/^http:\/\/localhost:3000\//, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Dev</title><div id="feed"><article>x</article></div>' }));
 await context.route('https://media.test/clip.webm', (r) => r.fulfill({ contentType: 'video/webm', body: videoBody }));
 
 // Fake redgifs embed: a looping video that doesn't autoplay (the scroller has to start it).
@@ -789,6 +797,70 @@ await test('old reddit: auto mode carries over to the next page', async () => {
   await cmd('toggle-auto');
 });
 
+// ---------------------------------------------------------------- IBOH (local imageboard app)
+
+const ibohState = () => sw.evaluate(async () => {
+  const [tab] = await chrome.tabs.query({ active: true, url: 'http://localhost/*' });
+  return chrome.tabs.sendMessage(tab.id, { type: 'get-state' });
+});
+
+await test('iboh: hotkeys reach the IBOH tab and step through the cards under the header', async () => {
+  await setSettings({ smooth: false, mediaOnly: true, delay: 6, autoplayVideos: true });
+  await open('http://localhost:8787/');
+  assert.equal((await ibohState()).site, 'IBOH');
+  // The first card already sits under the header, so the first press goes to the second one.
+  await expectSequence('#feed > article', 87, ['c1', 'c2']); // 79px header + 8px gap
+  assert.equal(await page.evaluate(() => document.querySelector('#feed > article.cur')?.id), 'c2');
+  await cmd('previous-post');
+  await wait(700);
+  assert.equal(await postAt('#feed > article', 87), 'c1');
+});
+
+await test('iboh: like toggles the heart, play/pause and auto-scroll work', async () => {
+  await cmd('upvote');
+  await wait(200);
+  assert.equal(await page.evaluate(() => document.querySelector('#c1 .fav').classList.contains('on')), true);
+  await wait(1600); // a second press right away is dropped on purpose
+  await cmd('save');
+  await wait(200);
+  assert.equal(await page.evaluate(() => document.querySelector('#c1 .fav').classList.contains('on')), false);
+
+  await cmd('next-post'); // c2: the video card, started by autoplay
+  await wait(1500);
+  assert.equal(await page.evaluate(() => document.querySelector('#c2 video').paused), false);
+  await cmd('toggle-video');
+  await wait(200);
+  assert.equal(await page.evaluate(() => document.querySelector('#c2 video').paused), true);
+
+  await setSettings({ delay: 1, videoWait: 0 });
+  await cmd('toggle-auto');
+  await wait(1600);
+  assert.equal(await postAt('#feed > article', 87), 'c3');
+  await cmd('toggle-auto');
+  assert.equal((await ibohState()).auto, false);
+  await setSettings({ delay: 6, videoWait: 60 });
+});
+
+await test('iboh: keeps going into cards IBOH loads further down', async () => {
+  for (let i = 0; i < 8; i++) {
+    await cmd('next-post');
+    await wait(600);
+  }
+  assert.equal(await postAt('#feed > article', 87), 'c11');
+});
+
+await test('other localhost pages are left alone', async () => {
+  await open('http://localhost:3000/');
+  // Looked at in the content scripts' own world: the script ran there but stepped aside.
+  const running = await sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, url: 'http://localhost/*' });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!window.__goonScroller });
+    return res.result;
+  });
+  assert.equal(running, false);
+  assert.equal(await sw.evaluate(() => globalThis.onHotkey('next-post')), 'no Reddit/X/IBOH tab showing');
+});
+
 // ---------------------------------------------------------------- popup
 
 await test('setup page opened on install lists the hotkeys', async () => {
@@ -812,7 +884,8 @@ await test('popup renders with hotkeys listed', async () => {
   assert.equal(await popup.isVisible('#keysMissing'), false);
   await popup.$eval('#delay', (s) => { s.value = s.max; s.dispatchEvent(new Event('input')); });
   assert.equal(await popup.textContent('#delayOut'), '5 min');
-  assert.equal(await popup.textContent('#site'), 'Not on Reddit/X'); // the popup tab itself is active here
+  assert.equal(await popup.textContent('#site'), 'Not on Reddit/X/IBOH'); // the popup tab itself is active here
+  assert.equal(await popup.isChecked('#iboh'), true); // allowed in this test copy
   // Record a page key: click the button, press a key.
   await popup.click('#pageKeys button[data-command="toggle-auto"]');
   await popup.keyboard.press('KeyP');
@@ -828,7 +901,7 @@ await test('popup renders with hotkeys listed', async () => {
   // The hotkey path (what a global hotkey triggers) records what happened for the panel.
   await sw.evaluate(() => globalThis.onHotkey('next-post'));
   await wait(300);
-  assert.match(await popup.textContent('#lastHotkey'), /next-post, \d+s ago → no Reddit\/X tab showing/);
+  assert.match(await popup.textContent('#lastHotkey'), /next-post, \d+s ago → no Reddit\/X\/IBOH tab showing/);
   assert.deepEqual(popupErrors, []);
   await popup.close();
 });
